@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>District 24 Road Conditions</title>
+  <link rel="stylesheet" href="leaflet.css" />
   <style>
     body, html { margin: 0; padding: 0; height: 100%; font-family: sans-serif; }
     #map { width: 100%; height: 100%; }
@@ -22,182 +23,143 @@
 <body>
 <div id="map"></div>
 
+<script src="leaflet.js"></script>
 <script>
-  // Load Leaflet CSS & JS with automatic CDN fallbacks
-  const cdns = [
-    {
-      css: "https://jsdelivr.net",
-      js:  "https://jsdelivr.net"
-    },
-    {
-      css: "https://cloudflare.com",
-      js:  "https://cloudflare.com"
-    },
-    {
-      css: "https://unpkg.com",
-      js:  "https://unpkg.com"
-    }
-  ];
+  // --- CONFIGURATION ---
+  const APPS_SCRIPT_URL = "https://google.com";
+  const FORM_BASE_URL   = "https://google.com";
+  const ENTRY_SEG_ID    = "entry.217359577";
+  const ENTRY_STREET    = "entry.1309078183";
+  
+  // Exact column names from your d24_roads GeoJSON attributes:
+  const GEOJSON_ID_FIELD     = "OBJECTID"; 
+  const GEOJSON_STREET_FIELD = "FULLNAME"; 
 
-  function loadLeaflet(index) {
-    if (index >= cdns.length) {
-      document.getElementById('map').innerHTML = "<p style='padding:20px;color:red;'>All map CDNs were blocked by this network/browser. Try opening on a personal device or disabling strict tracking protection.</p>";
-      return;
-    }
-    const link = document.createElement('link');
-    link.rel = 'stylesheet';
-    link.href = cdns[index].css;
-    document.head.appendChild(link);
+  // Exact column headers matched to your Google Sheet:
+  const SHEET_ID_HEADER        = "Segment ID";
+  const SHEET_CONDITION_HEADER = "Road condition";
+  const SHEET_DETAILS_HEADER   = "Details / cross-street / closest address";
 
-    const script = document.createElement('script');
-    script.src = cdns[index].js;
-    script.onload = () => {
-      if (typeof L !== 'undefined') initMap();
-      else loadLeaflet(index + 1);
-    };
-    script.onerror = () => loadLeaflet(index + 1);
-    document.body.appendChild(script);
+  // Initialize Map centered on Indianapolis District 24
+  const map = L.map('map').setView([39.68, -86.15], 13);
+  L.tileLayer('https://{s}://{z}/{x}/{y}{r}.png', {
+    attribution: '&copy; OpenStreetMap &copy; CARTO'
+  }).addTo(map);
+
+  const layerControl = L.control.layers(null, null, { collapsed: false }).addTo(map);
+  let roadDataMap = {};
+
+  function getRoadColor(condition) {
+    if (!condition) return "#6c757d";
+    if (condition.includes("Severe")) return "#d90429";
+    if (condition.includes("Potholes")) return "#f77f00";
+    if (condition.includes("Fair")) return "#fcbf49";
+    return "#2b9348";
   }
 
-  function initMap() {
-    // --- CONFIGURATION ---
-    const APPS_SCRIPT_URL = "https://google.com";
-    const FORM_BASE_URL   = "https://google.com";
-    const ENTRY_SEG_ID    = "entry.217359577";
-    const ENTRY_STREET    = "entry.1309078183";
-    
-    // Exact column names from your d24_roads GeoJSON attributes:
-    const GEOJSON_ID_FIELD     = "OBJECTID"; 
-    const GEOJSON_STREET_FIELD = "FULLNAME"; 
+  const severityRank = { "Severe": 4, "Potholes": 3, "Fair": 2, "Good": 1 };
+  function getRank(text) {
+    if (!text) return 0;
+    for (let key in severityRank) { if (text.includes(key)) return severityRank[key]; }
+    return 0;
+  }
 
-    // Exact column headers matched to your Google Sheet:
-    const SHEET_ID_HEADER        = "Segment ID";
-    const SHEET_CONDITION_HEADER = "Road condition";
-    const SHEET_DETAILS_HEADER   = "Details / cross-street / closest address";
-
-    // Initialize Map centered on Indianapolis District 24
-    const map = L.map('map').setView([39.68, -86.15], 13);
-    L.tileLayer('https://{s}://{z}/{x}/{y}{r}.png', {
-      attribution: '&copy; OpenStreetMap &copy; CARTO'
+  // 1. Load District 24 Boundary
+  fetch('district24_boundary.geojson').then(r => r.json()).then(data => {
+    const boundary = L.geoJSON(data, {
+      style: { color: "#1d3557", weight: 3, fillOpacity: 0.03, interactive: false }
     }).addTo(map);
+    map.fitBounds(boundary.getBounds());
+    layerControl.addOverlay(boundary, "District 24 Boundary");
+  });
 
-    const layerControl = L.control.layers(null, null, { collapsed: false }).addTo(map);
-    let roadDataMap = {};
+  // 2. Load Parcels (Visible at zoom 16+)
+  let parcelLayer;
+  fetch('d24_parcels.geojson').then(r => r.json()).then(data => {
+    parcelLayer = L.geoJSON(data, {
+      style: { color: "#adb5bd", weight: 0.8, fillOpacity: 0, interactive: false }
+    });
+    layerControl.addOverlay(parcelLayer, "Property Parcels (Zoom in)");
+  });
 
-    function getRoadColor(condition) {
-      if (!condition) return "#6c757d";
-      if (condition.includes("Severe")) return "#d90429";
-      if (condition.includes("Potholes")) return "#f77f00";
-      if (condition.includes("Fair")) return "#fcbf49";
-      return "#2b9348";
-    }
+  map.on('zoomend', () => {
+    if (!parcelLayer) return;
+    if (map.getZoom() >= 16 && !map.hasLayer(parcelLayer)) map.addLayer(parcelLayer);
+    if (map.getZoom() < 16 && map.hasLayer(parcelLayer)) map.removeLayer(parcelLayer);
+  });
 
-    const severityRank = { "Severe": 4, "Potholes": 3, "Fair": 2, "Good": 1 };
-    function getRank(text) {
-      if (!text) return 0;
-      for (let key in severityRank) { if (text.includes(key)) return severityRank[key]; }
-      return 0;
-    }
+  // 3. Fetch Live Google Sheet Reports, Then Load & Color-Code Roads
+  fetch(APPS_SCRIPT_URL)
+    .then(r => r.json())
+    .catch(() => [])
+    .then(reports => {
+      reports.forEach(row => {
+        const id = String(row[SHEET_ID_HEADER] || "").trim();
+        const cond = row[SHEET_CONDITION_HEADER] || "";
+        const details = row[SHEET_DETAILS_HEADER] || "";
+        if (!id) return;
 
-    // 1. Load District 24 Boundary
-    fetch('district24_boundary.geojson').then(r => r.json()).then(data => {
-      const boundary = L.geoJSON(data, {
-        style: { color: "#1d3557", weight: 3, fillOpacity: 0.03, interactive: false }
+        if (!roadDataMap[id]) {
+          roadDataMap[id] = { condition: cond, count: 1, latestNote: details };
+        } else {
+          roadDataMap[id].count += 1;
+          if (getRank(cond) > getRank(roadDataMap[id].condition)) {
+            roadDataMap[id].condition = cond;
+          }
+          if (details) roadDataMap[id].latestNote = details;
+        }
+      });
+
+      return fetch('d24_roads.geojson').then(r => r.json());
+    })
+    .then(roadData => {
+      const roadsLayer = L.geoJSON(roadData, {
+        style: feature => {
+          const id = String(feature.properties[GEOJSON_ID_FIELD]);
+          const record = roadDataMap[id];
+          const cond = record ? record.condition : null;
+          return { color: getRoadColor(cond), weight: cond ? 5 : 3, opacity: 0.85 };
+        },
+        onEachFeature: (feature, layer) => {
+          const id = feature.properties[GEOJSON_ID_FIELD];
+          const street = feature.properties[GEOJSON_STREET_FIELD] || "Unnamed Road";
+          const record = roadDataMap[String(id)];
+          
+          const statusHtml = record 
+            ? `${record.condition} (${record.count} report${record.count > 1 ? 's' : ''})` 
+            : "No reports yet";
+          const noteHtml = (record && record.latestNote) 
+            ? `<br><small><b>Latest note:</b> ${record.latestNote}</small>` 
+            : "";
+          
+          const formLink = `${FORM_BASE_URL}&${ENTRY_SEG_ID}=${encodeURIComponent(id)}&${ENTRY_STREET}=${encodeURIComponent(street)}`;
+
+          layer.bindPopup(`
+            <strong>${street}</strong><br>
+            <small>Segment ID: ${id}</small><br>
+            <b>Status:</b> ${statusHtml}${noteHtml}<br>
+            <a class="btn-report" href="${formLink}" target="_blank">Report Road Condition</a>
+          `);
+        }
       }).addTo(map);
-      map.fitBounds(boundary.getBounds());
-      layerControl.addOverlay(boundary, "District 24 Boundary");
+      layerControl.addOverlay(roadsLayer, "D24 Roads");
     });
 
-    // 2. Load Parcels (Visible at zoom 16+)
-    let parcelLayer;
-    fetch('d24_parcels.geojson').then(r => r.json()).then(data => {
-      parcelLayer = L.geoJSON(data, {
-        style: { color: "#adb5bd", weight: 0.8, fillOpacity: 0, interactive: false }
-      });
-      layerControl.addOverlay(parcelLayer, "Property Parcels (Zoom in)");
-    });
-
-    map.on('zoomend', () => {
-      if (!parcelLayer) return;
-      if (map.getZoom() >= 16 && !map.hasLayer(parcelLayer)) map.addLayer(parcelLayer);
-      if (map.getZoom() < 16 && map.hasLayer(parcelLayer)) map.removeLayer(parcelLayer);
-    });
-
-    // 3. Fetch Live Google Sheet Reports, Then Load & Color-Code Roads
-    fetch(APPS_SCRIPT_URL)
-      .then(r => r.json())
-      .catch(() => [])
-      .then(reports => {
-        reports.forEach(row => {
-          const id = String(row[SHEET_ID_HEADER] || "").trim();
-          const cond = row[SHEET_CONDITION_HEADER] || "";
-          const details = row[SHEET_DETAILS_HEADER] || "";
-          if (!id) return;
-
-          if (!roadDataMap[id]) {
-            roadDataMap[id] = { condition: cond, count: 1, latestNote: details };
-          } else {
-            roadDataMap[id].count += 1;
-            if (getRank(cond) > getRank(roadDataMap[id].condition)) {
-              roadDataMap[id].condition = cond;
-            }
-            if (details) roadDataMap[id].latestNote = details;
-          }
-        });
-
-        return fetch('d24_roads.geojson').then(r => r.json());
-      })
-      .then(roadData => {
-        const roadsLayer = L.geoJSON(roadData, {
-          style: feature => {
-            const id = String(feature.properties[GEOJSON_ID_FIELD]);
-            const record = roadDataMap[id];
-            const cond = record ? record.condition : null;
-            return { color: getRoadColor(cond), weight: cond ? 5 : 3, opacity: 0.85 };
-          },
-          onEachFeature: (feature, layer) => {
-            const id = feature.properties[GEOJSON_ID_FIELD];
-            const street = feature.properties[GEOJSON_STREET_FIELD] || "Unnamed Road";
-            const record = roadDataMap[String(id)];
-            
-            const statusHtml = record 
-              ? `${record.condition} (${record.count} report${record.count > 1 ? 's' : ''})` 
-              : "No reports yet";
-            const noteHtml = (record && record.latestNote) 
-              ? `<br><small><b>Latest note:</b> ${record.latestNote}</small>` 
-              : "";
-            
-            const formLink = `${FORM_BASE_URL}&${ENTRY_SEG_ID}=${encodeURIComponent(id)}&${ENTRY_STREET}=${encodeURIComponent(street)}`;
-
-            layer.bindPopup(`
-              <strong>${street}</strong><br>
-              <small>Segment ID: ${id}</small><br>
-              <b>Status:</b> ${statusHtml}${noteHtml}<br>
-              <a class="btn-report" href="${formLink}" target="_blank">Report Road Condition</a>
-            `);
-          }
-        }).addTo(map);
-        layerControl.addOverlay(roadsLayer, "D24 Roads");
-      });
-
-    // Legend
-    const legend = L.control({ position: 'bottomright' });
-    legend.onAdd = () => {
-      const div = L.DomUtil.create('div', 'legend');
-      div.innerHTML = `
-        <b>Road Condition</b><br>
-        <span style="background:#d90429"></span>Severe / Resurface<br>
-        <span style="background:#f77f00"></span>Potholes<br>
-        <span style="background:#fcbf49"></span>Fair / Cracks<br>
-        <span style="background:#2b9348"></span>Good<br>
-        <span style="background:#6c757d"></span>Unreported
-      `;
-      return div;
-    };
-    legend.addTo(map);
-  }
-
-  loadLeaflet(0);
+  // Legend
+  const legend = L.control({ position: 'bottomright' });
+  legend.onAdd = () => {
+    const div = L.DomUtil.create('div', 'legend');
+    div.innerHTML = `
+      <b>Road Condition</b><br>
+      <span style="background:#d90429"></span>Severe / Resurface<br>
+      <span style="background:#f77f00"></span>Potholes<br>
+      <span style="background:#fcbf49"></span>Fair / Cracks<br>
+      <span style="background:#2b9348"></span>Good<br>
+      <span style="background:#6c757d"></span>Unreported
+    `;
+    return div;
+  };
+  legend.addTo(map);
 </script>
 </body>
 </html>
