@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>District 24 Road Conditions</title>
-  <link rel="stylesheet" href="https://unpkg.com" />
+  <link rel="stylesheet" href="https://cloudflare.com" />
   <style>
     body, html { margin: 0; padding: 0; height: 100%; font-family: sans-serif; }
     #map { width: 100%; height: 100%; }
@@ -23,19 +23,19 @@
 <body>
 <div id="map"></div>
 
-<script src="https://unpkg.com"></script>
+<script src="https://cloudflare.com"></script>
 <script>
   // --- CONFIGURATION ---
-  const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwLxyPPaQgxniSaOT_oW7nLm8YLdrub01jWTjk0C0AgeeTlMStx8a1haL_0SRBbTZ_C/exec";
+  const APPS_SCRIPT_URL = "https://google.com";
   const FORM_BASE_URL   = "https://google.com";
   const ENTRY_SEG_ID    = "entry.217359577";
   const ENTRY_STREET    = "entry.1309078183";
   
-  // Exact column names from your d24_roads GeoJSON attributes (verify in QGIS):
+  // Exact column names from your d24_roads GeoJSON attributes:
   const GEOJSON_ID_FIELD     = "OBJECTID"; 
   const GEOJSON_STREET_FIELD = "FULLNAME"; 
 
-  // Exact column headers matched to your Google Sheet screenshot:
+  // Exact column headers matched to your Google Sheet:
   const SHEET_ID_HEADER        = "Segment ID";
   const SHEET_CONDITION_HEADER = "Road condition";
   const SHEET_DETAILS_HEADER   = "Details / cross-street / closest address";
@@ -47,18 +47,16 @@
   }).addTo(map);
 
   const layerControl = L.control.layers(null, null, { collapsed: false }).addTo(map);
-  let roadDataMap = {}; // Stores worst reported condition & notes per Segment ID
+  let roadDataMap = {};
 
-  // Color helper based on worst reported condition
   function getRoadColor(condition) {
-    if (!condition) return "#6c757d"; // No reports yet (Gray)
-    if (condition.includes("Severe")) return "#d90429";   // Red
-    if (condition.includes("Potholes")) return "#f77f00"; // Orange
-    if (condition.includes("Fair")) return "#fcbf49";     // Yellow
-    return "#2b9348";                                     // Good (Green)
+    if (!condition) return "#6c757d";
+    if (condition.includes("Severe")) return "#d90429";
+    if (condition.includes("Potholes")) return "#f77f00";
+    if (condition.includes("Fair")) return "#fcbf49";
+    return "#2b9348";
   }
 
-  // Priority rank so multiple reports highlight the most severe issue
   const severityRank = { "Severe": 4, "Potholes": 3, "Fair": 2, "Good": 1 };
   function getRank(text) {
     if (!text) return 0;
@@ -75,7 +73,7 @@
     layerControl.addOverlay(boundary, "District 24 Boundary");
   });
 
-  // 2. Load Parcels (Only visible when zoomed in to level 16+ for speed)
+  // 2. Load Parcels (Visible at zoom 16+)
   let parcelLayer;
   fetch('d24_parcels.geojson').then(r => r.json()).then(data => {
     parcelLayer = L.geoJSON(data, {
@@ -93,7 +91,7 @@
   // 3. Fetch Live Google Sheet Reports, Then Load & Color-Code Roads
   fetch(APPS_SCRIPT_URL)
     .then(r => r.json())
-    .catch(() => []) // Fallback if sheet is empty
+    .catch(() => [])
     .then(reports => {
       reports.forEach(row => {
         const id = String(row[SHEET_ID_HEADER] || "").trim();
